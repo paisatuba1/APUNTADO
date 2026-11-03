@@ -28,8 +28,8 @@ body::before {
   left: 0;
   width: 100%;
   height: 100%;
-  /* URL de la imagen de GitHub proporcionada */
-  background-image: url('https://github.com/pandemiaproducciones/apuntado/blob/main/logo_elefante.png?raw=true');
+  /* Imagen guardada en el mismo repositorio, junto a este archivo */
+  background-image: url('logo_elefante.png');
   background-repeat: no-repeat;
   background-position: center;
   background-size: contain;
@@ -41,7 +41,7 @@ h1{text-align:center;letter-spacing:4px;margin:15px 0;font-size:24px;color:#fff;
 h1 span { font-size: 14px; letter-spacing: 1px; color: #666; vertical-align: middle; margin-left: 10px; }
 
 .top-controls{
-  display:flex;justify-content:center;gap:15px;
+  display:flex;justify-content:center;gap:10px;flex-wrap:wrap;
   margin-bottom:15px;padding:0 10px;
   position: relative; z-index: 1;
 }
@@ -55,11 +55,12 @@ button:active{transform: scale(0.95);}
 button:disabled{opacity:0.2; transform: none;}
 
 .btn-undo{border-color:#d4af37;color:#d4af37}
+.btn-new{border-color:#2d6a4f;color:#95d5b2}
 
 /* REJILLA DE JUGADORES */
 .players{
   display:grid;
-  grid-template-columns: 1fr 1fr; 
+  grid-template-columns: 1fr 1fr;
   gap:10px;padding:0 10px 20px 10px;flex:1;
   align-content: start;
   position: relative; z-index: 1;
@@ -136,6 +137,11 @@ button:disabled{opacity:0.2; transform: none;}
 .modal-actions{display:flex;gap:10px}
 .modal-actions button{flex:1; padding: 15px; font-weight: bold;}
 
+.btn-cancel{
+  display:block;width:100%;margin-top:10px;padding:12px;
+  background:transparent;color:#888;border-color:#333;font-weight:bold;
+}
+
 .btn-yes{background:#1b4332; color:#95d5b2; border-color:#2d6a4f}
 .btn-no{background:#431b1b; color:#e5a0a0; border-color:#6b2f2f}
 </style>
@@ -143,7 +149,7 @@ button:disabled{opacity:0.2; transform: none;}
 
 <body>
 
-<h1>APUNTADO <span>V1.0</span></h1>
+<h1>APUNTADO <span>V2.0</span></h1>
 
 <div class="top-controls">
   <select id="count">
@@ -155,6 +161,7 @@ button:disabled{opacity:0.2; transform: none;}
     <option value="6">6 JUGADORES</option>
   </select>
   <button class="btn-undo" id="undo" onclick="undo()" disabled>DESHACER</button>
+  <button class="btn-new" id="newGame" onclick="newGame()" disabled>NUEVA PARTIDA</button>
 </div>
 
 <div class="players" id="players"></div>
@@ -162,8 +169,9 @@ button:disabled{opacity:0.2; transform: none;}
 <div class="modal" id="modal">
   <div class="modal-box">
     <div id="modalText"></div>
-    <input id="modalInput" type="number" inputmode="numeric" pattern="[0-9]*">
+    <input id="modalInput" type="number" inputmode="numeric" pattern="[0-9]*" enterkeyhint="done">
     <div class="modal-actions" id="modalActions"></div>
+    <button class="btn-cancel" id="modalCancel" onclick="closeModal()">CANCELAR</button>
   </div>
 </div>
 
@@ -177,14 +185,24 @@ let state = JSON.parse(localStorage.getItem("apuntado_v2")) || {
 const playersDiv = document.getElementById("players");
 const countSel = document.getElementById("count");
 const undoBtn = document.getElementById("undo");
+const newGameBtn = document.getElementById("newGame");
 const modal = document.getElementById("modal");
 const modalText = document.getElementById("modalText");
 const modalInput = document.getElementById("modalInput");
 const modalActions = document.getElementById("modalActions");
+const modalCancel = document.getElementById("modalCancel");
+
+// Acción que se ejecuta al presionar Enter / "Ir" en el teclado del celular
+let modalEnterAction = null;
+
+function updateButtons() {
+  undoBtn.disabled = state.history.length === 0;
+  newGameBtn.disabled = state.players.length === 0;
+}
 
 function save() {
   localStorage.setItem("apuntado_v2", JSON.stringify(state));
-  undoBtn.disabled = state.history.length === 0;
+  updateButtons();
 }
 
 function snapshot() {
@@ -196,30 +214,44 @@ function snapshot() {
   if(state.history.length > 20) state.history.shift();
 }
 
-function showModal(text, showInput, actionsHtml) {
+// showCancel: muestra u oculta el botón CANCELAR
+// enterAction: función que se ejecuta al presionar Enter
+function showModal(text, showInput, actionsHtml, showCancel, enterAction) {
   modalText.textContent = text;
   modalInput.value = "";
   modalInput.style.display = showInput ? "block" : "none";
   modalActions.innerHTML = actionsHtml;
+  modalCancel.style.display = showCancel ? "block" : "none";
+  modalEnterAction = enterAction || null;
   modal.style.display = "flex";
   if(showInput) setTimeout(() => modalInput.focus(), 100);
 }
 
 function closeModal() {
   modal.style.display = "none";
+  modalEnterAction = null;
+  modalInput.blur();
 }
+
+modalInput.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && modalEnterAction) {
+    e.preventDefault();
+    modalEnterAction();
+  }
+});
 
 function render() {
   playersDiv.innerHTML = "";
+  updateButtons();
   if (state.players.length === 0) return;
 
   state.players.forEach((p, i) => {
     const card = document.createElement("div");
     card.className = `player ${p.disabled ? 'disabled' : ''} ${state.winner === i ? 'winner' : ''}`;
-    
+
     card.innerHTML = `
       <div class="name-block">
-        <input class="name" value="${p.name}" ${state.winner !== null ? 'disabled' : ''}>
+        <input class="name" ${state.winner !== null ? 'disabled' : ''}>
         ${p.entradas > 0 ? `<div class="entradas">ENTRADAS: ${p.entradas}</div>` : ""}
       </div>
       <div class="divider"></div>
@@ -230,9 +262,10 @@ function render() {
     `;
 
     const nInput = card.querySelector(".name");
-    nInput.onchange = (e) => { 
-      p.name = e.target.value.toUpperCase(); 
-      save(); 
+    nInput.value = p.name; // Así el nombre se muestra completo aunque tenga comillas
+    nInput.onchange = (e) => {
+      p.name = e.target.value.toUpperCase();
+      save();
     };
     nInput.onfocus = () => nInput.select();
 
@@ -242,14 +275,13 @@ function render() {
 
     playersDiv.appendChild(card);
   });
-  undoBtn.disabled = state.history.length === 0;
 }
 
 function openScoreModal(i) {
   showModal(`Puntos para ${state.players[i].name}`, true, `
     <button onclick="applyScore(${i}, 1)">SUMAR</button>
     <button onclick="applyScore(${i}, -1)" style="border-color:#6b2f2f">RESTAR</button>
-  `);
+  `, true, () => applyScore(i, 1));
 }
 
 function applyScore(i, multiplier) {
@@ -270,6 +302,9 @@ function checkGameLogic() {
 
   const pendingReentry = state.players.findIndex(p => !p.disabled && p.score >= 101);
   if (pendingReentry !== -1) {
+    // Se guarda ANTES de preguntar, para no perder los puntos si se cierra la app
+    save();
+    render();
     askReentry(pendingReentry);
     return;
   }
@@ -287,13 +322,13 @@ function askReentry(i) {
   showModal(`${state.players[i].name} ¿Desea reingresar?`, false, `
     <button class="btn-yes" onclick="prepareReentry(${i})">SÍ</button>
     <button class="btn-no" onclick="eliminatePlayer(${i})">NO</button>
-  `);
+  `, false);
 }
 
 function prepareReentry(i) {
   showModal("¿Con cuántos puntos entra?", true, `
     <button class="btn-yes" onclick="executeReentry(${i})">ENTRAR</button>
-  `);
+  `, false, () => executeReentry(i));
 }
 
 function executeReentry(i) {
@@ -317,9 +352,26 @@ function undo() {
     const lastState = JSON.parse(state.history.pop());
     state.players = lastState.players;
     state.winner = lastState.winner;
+    closeModal();
     save();
     render();
   }
+}
+
+// Nueva partida con los mismos jugadores: deja los nombres y reinicia todo lo demás
+function newGame() {
+  if (state.players.length === 0) return;
+  if (!confirm("¿Empezar nueva partida con los mismos jugadores?")) return;
+  state.players.forEach(p => {
+    p.score = 0;
+    p.entradas = 0;
+    p.disabled = false;
+  });
+  state.winner = null;
+  state.history = [];
+  closeModal();
+  save();
+  render();
 }
 
 countSel.onchange = () => {
@@ -354,6 +406,11 @@ if(state.players.length > 0) {
     countSel.value = "0";
 }
 render();
+
+// Si la app se cerró justo cuando preguntaba por un reingreso, vuelve a preguntar
+if (state.players.length > 0 && state.winner === null) {
+  checkGameLogic();
+}
 </script>
 </body>
 </html>
